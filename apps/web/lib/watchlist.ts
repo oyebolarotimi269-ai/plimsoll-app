@@ -8,6 +8,7 @@
  */
 
 import type { CoverageStatus } from "@plimsoll/sdk";
+import { touchPreferences } from "./preference-events";
 
 export interface WatchedAsset {
   sac: string;
@@ -19,58 +20,86 @@ export interface WatchedAsset {
 
 const STORAGE_KEY = "plimsoll:watchlist:v1";
 
-function readStore(): WatchedAsset[] {
-  if (typeof localStorage === "undefined") return [];
+type StorageLike = Pick<Storage, "getItem" | "setItem">;
+
+function defaultStore(): StorageLike | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readStore(storage: StorageLike | null): WatchedAsset[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isWatched);
+    return parsed.filter(isWatchedAsset);
   } catch {
     return [];
   }
 }
 
-function isWatched(v: unknown): v is WatchedAsset {
+export function isWatchedAsset(v: unknown): v is WatchedAsset {
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
   return (
     typeof o.sac === "string" &&
     typeof o.code === "string" &&
     typeof o.thresholdBps === "number" &&
-    typeof o.addedAt === "number"
+    Number.isFinite(o.thresholdBps) &&
+    typeof o.addedAt === "number" &&
+    Number.isFinite(o.addedAt)
   );
 }
 
-function writeStore(items: WatchedAsset[]): void {
-  if (typeof localStorage === "undefined") return;
+function writeStore(storage: StorageLike | null, items: WatchedAsset[]): void {
+  if (!storage) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    storage.setItem(STORAGE_KEY, JSON.stringify(items));
   } catch {
     // Storage full or blocked: silently skip.
   }
 }
 
 /** All watched assets for this browser. */
-export function listWatched(): WatchedAsset[] {
-  return readStore();
+export function listWatched(storage: StorageLike | null = defaultStore()): WatchedAsset[] {
+  return readStore(storage);
 }
 
 /** True when the SAC address is on the watchlist. */
-export function isWatching(sac: string): boolean {
-  return readStore().some((w) => w.sac === sac);
+export function isWatching(sac: string, storage: StorageLike | null = defaultStore()): boolean {
+  return readStore(storage).some((w) => w.sac === sac);
 }
 
 /** Add an asset to the watchlist; replaces any existing entry for that SAC. */
-export function addWatch(asset: Omit<WatchedAsset, "addedAt">): void {
-  const current = readStore().filter((w) => w.sac !== asset.sac);
-  writeStore([...current, { ...asset, addedAt: Date.now() }]);
+export function addWatch(
+  asset: Omit<WatchedAsset, "addedAt">,
+  storage: StorageLike | null = defaultStore(),
+): void {
+  const current = readStore(storage).filter((w) => w.sac !== asset.sac);
+  writeStore(storage, [...current, { ...asset, addedAt: Date.now() }]);
+  touchPreferences(Date.now(), storage);
 }
 
 /** Remove an asset from the watchlist. */
-export function removeWatch(sac: string): void {
-  writeStore(readStore().filter((w) => w.sac !== sac));
+export function removeWatch(sac: string, storage: StorageLike | null = defaultStore()): void {
+  writeStore(
+    storage,
+    readStore(storage).filter((w) => w.sac !== sac),
+  );
+  touchPreferences(Date.now(), storage);
+}
+
+/** Replace the whole watchlist, for applying synced preferences. */
+export function replaceWatchlist(
+  items: readonly WatchedAsset[],
+  storage: StorageLike | null = defaultStore(),
+): void {
+  writeStore(storage, items.filter(isWatchedAsset));
 }
 
 // ---- Notification API -------------------------------------------------------
@@ -110,7 +139,7 @@ export function notifyIfUnder(
   if (status !== "under") return;
   if (bps == null) return;
 
-  const watched = readStore().find((w) => w.sac === sac);
+  const watched = readStore(defaultStore()).find((w) => w.sac === sac);
   if (!watched) return;
   if (bps >= watched.thresholdBps) return;
 
