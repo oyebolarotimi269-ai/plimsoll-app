@@ -28,6 +28,7 @@ import {
   type SortDirection,
 } from "@/lib/reporters";
 import { useAutoRefresh, useRefreshIntervalSetting } from "@/lib/refresh-interval";
+import { touchPreferences } from "@/lib/preference-events";
 import { RefreshControls } from "@/components/RefreshControls";
 
 type InTableSort = "name" | "stake" | "reports" | "disputes" | "reputation" | "updated";
@@ -263,6 +264,7 @@ export default function ReportersPage() {
   const setPanel = (open: boolean) => {
     setPanelOpen(open);
     writeFilterPanelOpen(typeof window === "undefined" ? null : window.localStorage, open);
+    touchPreferences();
   };
 
   const filtered = reporters ? filterReporters(reporters, filter) : [];

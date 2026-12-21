@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { IndexerError } from "@plimsoll/sdk";
 import type { IndexerWebhook } from "@plimsoll/sdk";
 import { indexer, loadAssets, type AssetView } from "@/lib/data";
+import { PreferencesSync } from "@/components/PreferencesSync";
 import { RefreshControls } from "@/components/RefreshControls";
 import { useRefreshIntervalSetting } from "@/lib/refresh-interval";
 import { buttonLabel, noticeFor, runWebhookTest, type WebhookTestState } from "@/lib/webhook-test";
@@ -319,6 +320,8 @@ export default function SettingsPage() {
         Off disables automatic refresh entirely; the Refresh button on each page still fetches on
         demand.
       </p>
+
+      <PreferencesSync />
 
       <p className="sub" style={{ marginTop: 24 }}>
         <Link href="/">Back to assets</Link>

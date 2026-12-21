@@ -11,7 +11,15 @@ import {
   writeCache,
 } from "../lib/watch";
 // @ts-expect-error plain JS module
-import { TOKEN, applyHashes, inlineScriptHashes } from "../scripts/apply-csp.mjs";
+import {
+  SECURITY_HEADERS,
+  TOKEN,
+  applyHashes,
+  buildHeadersFile,
+  cspTemplate,
+  headerCsp,
+  inlineScriptHashes,
+} from "../scripts/apply-csp.mjs";
 
 const ISSUER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 
@@ -54,6 +62,24 @@ describe("buildCsp", () => {
     expect(directive("default-src")).toEqual(["'none'"]);
   });
 
+  it("blocks inline event handlers, frames, media and other origins", () => {
+    expect(directive("script-src-attr")).toEqual(["'none'"]);
+    expect(directive("frame-src")).toEqual(["'none'"]);
+    expect(directive("media-src")).toEqual(["'self'"]);
+    expect(directive("manifest-src")).toEqual(["'self'"]);
+    expect(directive("worker-src")).toEqual(["'self'"]);
+    expect(directive("frame-ancestors")).toBeUndefined();
+  });
+
+  it("adds frame-ancestors only when delivered as a response header", () => {
+    const header = buildCsp({
+      endpoints: ["https://rpc.example/soroban"],
+      delivery: "header",
+    });
+    expect(header).toContain("; frame-ancestors 'none'");
+    expect(csp).not.toContain("frame-ancestors");
+  });
+
   it("ignores non-URLs such as an indexer set to none", () => {
     expect(originOf("none")).toBeNull();
     expect(originOf("")).toBeNull();
@@ -82,6 +108,30 @@ describe("inline script hashes", () => {
 
   it("uses the same token as the policy", () => {
     expect(TOKEN).toBe(SCRIPT_HASHES_TOKEN);
+  });
+
+  it("extracts the CSP meta template from a built page", () => {
+    expect(cspTemplate(html)).toBe(`a ${TOKEN}`);
+    expect(cspTemplate("<head></head>")).toBeNull();
+  });
+
+  it("builds a response-header policy with the union of hashes and frame-ancestors", () => {
+    const hashes = inlineScriptHashes(html);
+    const policy = headerCsp(`default-src 'none'; script-src 'self' ${TOKEN}`, hashes);
+    expect(policy).toContain(hashes.join(" "));
+    expect(policy).not.toContain(TOKEN);
+    expect(policy.endsWith("; frame-ancestors 'none'")).toBe(true);
+  });
+
+  it("writes a Netlify-style _headers file with security headers", () => {
+    const file = buildHeadersFile("default-src 'none'; frame-ancestors 'none'");
+    expect(file.startsWith("/*\n  Content-Security-Policy: ")).toBe(true);
+    expect(file).toContain("  X-Content-Type-Options: nosniff\n");
+    expect(file).toContain("  X-Frame-Options: DENY\n");
+    expect(file).toContain("  Referrer-Policy: strict-origin-when-cross-origin\n");
+    expect(file).toContain("  Strict-Transport-Security: max-age=63072000; includeSubDomains\n");
+    const names = SECURITY_HEADERS.map(([name]: [string, string]) => name);
+    expect(names).toContain("Permissions-Policy");
   });
 });
 
