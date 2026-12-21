@@ -24,6 +24,11 @@ export function reporterHref(address: string): string {
   return `/reporter/?address=${encodeURIComponent(address)}`;
 }
 
+/** Link to a reporter's analytics dashboard. */
+export function reporterAnalyticsHref(address: string): string {
+  return `/reporters/analytics/?address=${encodeURIComponent(address)}`;
+}
+
 /** Reads /reporter/?address=G..., validated so a bad link never reaches the indexer. */
 export function reporterFromSearch(search: string): ReporterQuery {
   const address = new URLSearchParams(search).get("address")?.trim() ?? "";

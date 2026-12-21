@@ -1,46 +1,48 @@
-"use client";
-
-import { tierFromName } from "@plimsoll/sdk";
+import { IndexerError, type IndexerAsset, type IndexerReporterReport } from "@plimsoll/sdk";
 import { indexer } from "./data";
-import type { ReportView } from "./data";
+import { REPORTS_PAGE_LIMIT, collectReporterReports, latestReportsBy } from "./reporter-profile";
 
-const secs = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+export interface ReporterAnalyticsData {
+  assets: IndexerAsset[];
+  reports: IndexerReporterReport[];
+  /** "history" spans every report; "latest" only the current report per tier. */
+  basis: "history" | "latest";
+  /** False when the history walk stopped before the oldest report. */
+  complete: boolean;
+}
 
 /**
- * Reports made by a specific reporter, aggregated across all assets.
- * Loads all assets and filters their reports by the given reporter address.
+ * Full report history for one reporter plus the listed assets, for the
+ * analytics dashboard. Falls back to the latest reports per tier when the
+ * indexer does not serve the reporter reports endpoint, and returns null when
+ * no indexer is configured.
  */
-export async function loadReporterReports(
-  reporter: string,
-): Promise<{ sac: string; code: string; issuer: string; report: ReportView }[]> {
-  if (!indexer) return [];
-  const assets = await indexer.listAssets();
-  const out: { sac: string; code: string; issuer: string; report: ReportView }[] = [];
-  for (const a of assets) {
-    const reports = await indexer.reportHistory(a.sac, 1000);
-    for (const r of reports) {
-      if (r.reporter.toLowerCase() === reporter.toLowerCase()) {
-        const tier = tierFromName(r.tier);
-        if (tier !== undefined) {
-          out.push({
-            sac: a.sac,
-            code: a.code,
-            issuer: a.issuer,
-            report: {
-              tier,
-              amount: BigInt(r.amount),
-              asOf: secs(r.as_of),
-              postedAt: secs(r.posted_at),
-              reporter: r.reporter,
-              docHash: r.doc_hash,
-              docUri: r.doc_uri,
-              txHash: r.tx_hash,
-              origin: r.source ?? "event",
-            },
-          });
-        }
-      }
-    }
+export async function loadReporterAnalytics(
+  address: string,
+): Promise<ReporterAnalyticsData | null> {
+  if (!indexer) return null;
+  const client = indexer;
+  const [assets, history] = await Promise.all([
+    client.listAssets(),
+    collectReporterReports((before) =>
+      client.reporterReports(address, { limit: REPORTS_PAGE_LIMIT, before }),
+    ).catch((err: unknown) => {
+      if (err instanceof IndexerError && err.status === 404) return null;
+      throw err;
+    }),
+  ]);
+  if (history) {
+    return {
+      assets,
+      reports: history.reports,
+      basis: "history",
+      complete: history.complete,
+    };
   }
-  return out.sort((a, b) => b.report.postedAt - a.report.postedAt);
+  return {
+    assets,
+    reports: latestReportsBy(address, assets),
+    basis: "latest",
+    complete: true,
+  };
 }

@@ -57,6 +57,19 @@ Actions → Variables) and re-run the workflow.
 directory `out`. Set `NEXT_PUBLIC_*` variables in the project settings before
 deploying.
 
+## Security headers
+
+Every exported page carries a Content-Security-Policy meta tag whose inline
+script hashes are filled in by `apps/web/scripts/apply-csp.mjs` during the web
+build. The same script writes `out/_headers` with the policy as a real response
+header (including `frame-ancestors 'none'`) and static hardening headers
+(`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+`Permissions-Policy`, HSTS). Netlify and Cloudflare Pages read `_headers`
+automatically. Vercel uses the static headers in `vercel.json` and the
+per-page meta CSP. GitHub Pages cannot send custom headers, so only the meta
+CSP applies there. See `SECURITY.md` for what each policy allows and its
+limits.
+
 ## If the app still calls localhost in production
 
 `NEXT_PUBLIC_*` values are compiled into the static files. If you set
