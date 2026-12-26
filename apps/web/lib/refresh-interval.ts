@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  PREFERENCES_CHANGE_EVENT,
+  notifyPreferencesChanged,
+  touchPreferences,
+} from "./preference-events";
 
 /** The user-selectable refresh intervals. */
 export type RefreshInterval = "off" | "30s" | "60s" | "5m";
@@ -19,21 +24,41 @@ export const REFRESH_OPTIONS: RefreshOption[] = [
 
 export const DEFAULT_REFRESH: RefreshInterval = "60s";
 
-const STORAGE_KEY = "plimsoll:refresh-interval";
+export const REFRESH_INTERVAL_STORAGE_KEY = "plimsoll:refresh-interval";
 
-function safeRead(): RefreshInterval {
+export function isRefreshInterval(value: string | null | undefined): value is RefreshInterval {
+  return REFRESH_OPTIONS.some((option) => option.value === value);
+}
+
+function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | null {
   try {
-    const v = window.localStorage.getItem(STORAGE_KEY);
-    if (v && REFRESH_OPTIONS.some((o) => o.value === v)) return v as RefreshInterval;
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Stored refresh interval, or the default when missing, invalid or blocked. */
+export function readStoredRefreshInterval(
+  storage?: Pick<Storage, "getItem"> | null,
+): RefreshInterval {
+  try {
+    const store = storage ?? defaultStorage();
+    const value = store?.getItem(REFRESH_INTERVAL_STORAGE_KEY);
+    if (value && isRefreshInterval(value)) return value;
   } catch {
     // localStorage unavailable
   }
   return DEFAULT_REFRESH;
 }
 
-function safeWrite(value: RefreshInterval): void {
+export function writeStoredRefreshInterval(
+  value: RefreshInterval,
+  storage?: Pick<Storage, "setItem"> | null,
+): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, value);
+    const store = storage ?? defaultStorage();
+    store?.setItem(REFRESH_INTERVAL_STORAGE_KEY, value);
   } catch {
     // localStorage unavailable or full
   }
@@ -41,22 +66,29 @@ function safeWrite(value: RefreshInterval): void {
 
 /**
  * Returns the current refresh interval setting and a setter that also persists
- * it to localStorage. Initialises from localStorage on first render.
+ * it to localStorage. Initialises from localStorage on first render and
+ * re-reads when preferences are synced from another device.
  */
 export function useRefreshIntervalSetting(): [RefreshInterval, (v: RefreshInterval) => void] {
-  // Start with the default to avoid an SSR mismatch; apply storage on effect.
   const [interval, setIntervalState] = useState<RefreshInterval>(DEFAULT_REFRESH);
-  const hydrated = useRef(false);
 
   useEffect(() => {
-    if (hydrated.current) return;
-    hydrated.current = true;
-    setIntervalState(safeRead());
+    const sync = () => setIntervalState(readStoredRefreshInterval());
+    sync();
+    if (typeof window === "undefined") return;
+    window.addEventListener(PREFERENCES_CHANGE_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(PREFERENCES_CHANGE_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
   const set = useCallback((v: RefreshInterval) => {
-    safeWrite(v);
+    writeStoredRefreshInterval(v);
+    touchPreferences();
     setIntervalState(v);
+    notifyPreferencesChanged();
   }, []);
 
   return [interval, set];

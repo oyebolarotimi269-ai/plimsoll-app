@@ -8,7 +8,7 @@ import { CopyButton, Skeleton, TierPill, nowSecs, ratioText } from "@/components
 import { EXTERNAL_REL, config, explorer } from "@/lib/config";
 import { indexer, loadReporterAssets, loadReporters, type ReporterAssets } from "@/lib/data";
 import { isReporterRole } from "@/lib/reporters";
-import { paginate, reporterFromSearch } from "@/lib/reporter-profile";
+import { paginate, reporterAnalyticsHref, reporterFromSearch } from "@/lib/reporter-profile";
 import { logger } from "@/lib/logger";
 
 export default function ReporterPage() {
@@ -110,6 +110,9 @@ function ReporterProfile({ address }: { address: string }) {
         <CopyButton value={address} label="reporter address" />
       </div>
       <p className="row mt" style={{ flexWrap: "wrap" }}>
+        <Link className="button secondary" href={reporterAnalyticsHref(address)}>
+          Analytics
+        </Link>
         <a
           className="button secondary"
           href={explorer.account(address)}
